@@ -21,7 +21,19 @@ const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`
 const todayIdx = () => (new Date().getDay() + 6) % 7;            // 0 = poniedziałek
 const todayKey = () => WEEK[todayIdx()];
 const weekKey = () => { const d = new Date(); d.setDate(d.getDate() - todayIdx()); return ymd(d); };  // data poniedziałku
-const isDone = t => t.done === weekKey();                         // odhaczenie ważne tylko w tym tygodniu
+// Dwa rodzaje zadań: co tydzień (t.day = 'pon'…'nd' albo 'inne') i jednorazowe na konkretny dzień (t.date = 'RRRR-MM-DD').
+const todayStr = () => ymd(new Date());
+const weekEndStr = () => { const d = new Date(); d.setDate(d.getDate() - todayIdx() + 6); return ymd(d); };
+const parseYmd = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
+const fmtDate = s => parseYmd(s).toLocaleDateString('pl-PL', {weekday:'short', day:'numeric', month:'short'});
+const isDone = t => t.date ? !!t.done : t.done === weekKey();     // cotygodniowe: odhaczenie ważne tylko w tym tygodniu
+// klucz do sortowania po czasie: data zadania jednorazowego albo data jego dnia w bieżącym tygodniu
+const whenKey = t => {
+  if (t.date) return t.date;
+  const i = WEEK.indexOf(t.day);
+  if (i < 0) return weekEndStr() + 'z';
+  const d = new Date(); d.setDate(d.getDate() - todayIdx() + i); return ymd(d);
+};
 const store = {
   get(k){ try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v){ try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
@@ -41,24 +53,25 @@ const whoIds = t => (Array.isArray(t.people) && t.people.length ? t.people : [t.
 const hasPerson = (t, id) => whoIds(t).includes(id);
 const isAll = t => S.people.length > 1 && S.people.every(p => hasPerson(t, p.id));
 const firstIdx = t => Math.min(...whoIds(t).map(id => S.people.indexOf(person(id))), 99);
-const byDay = (a, b) => ORDER.indexOf(a.day) - ORDER.indexOf(b.day);
+const byDay = (a, b) => whenKey(a) < whenKey(b) ? -1 : whenKey(a) > whenKey(b) ? 1 : 0;
 const byPerson = (a, b) => firstIdx(a) - firstIdx(b) || whoIds(b).length - whoIds(a).length;
 
 // ---------- widoki ----------
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 function note(t, o = {}){
-  const d = !o.other && isDone(t), ids = whoIds(t);   // o.other: inny tydzień niż bieżący – bez odhaczania
+  const other = o.other && !t.date;                   // inny tydzień: cotygodniowych nie odhaczamy (jednorazowe – zawsze można)
+  const d = !other && isDone(t), ids = whoIds(t);
   const mates = o.who ? ids : ids.filter(id => id !== S.me);   // w „Moje” pokaż, z kim się dzieli zadanie
   const who = !mates.length ? ''
     : isAll(t) ? `${S.people.map(p => `<i style="background:${esc(p.color)}"></i>`).join('')}Wszyscy`
     : mates.map(id => { const p = person(id); return `<i style="background:${esc(p.color)}"></i>${esc(p.name)}`; }).join(' ');
   const meta = [
     !who ? '' : o.who || isAll(t) ? who : `razem z: ${who}`,
-    o.day ? esc(DAY[t.day]?.[2]) : ''
+    o.day ? esc(t.date ? fmtDate(t.date) : DAY[t.day]?.[2]) : ''
   ].filter(Boolean).join(' · ');
   return `<li class="note${d ? ' done' : ''}" data-id="${esc(t.id)}">
-    <button class="chk" data-act="toggle" ${o.other ? 'disabled title="Odhaczać można tylko w bieżącym tygodniu"' : ''} aria-label="${d ? 'Cofnij odhaczenie' : 'Odhacz jako zrobione'}: ${esc(t.title)}">${CHECK}</button>
+    <button class="chk" data-act="toggle" ${other ? 'disabled title="Odhaczać można tylko w bieżącym tygodniu"' : ''} aria-label="${d ? 'Cofnij odhaczenie' : 'Odhacz jako zrobione'}: ${esc(t.title)}">${CHECK}</button>
     <button class="txt" data-act="edit"><span class="t">${esc(t.title)}</span>${meta ? `<span class="meta">${meta}</span>` : ''}</button>
   </li>`;
 }
@@ -89,20 +102,24 @@ function viewMine(){
   const ti = todayIdx(), tk = WEEK[ti];
   const mine = S.tasks.filter(t => hasPerson(t, me.id));
   const open = mine.filter(t => !isDone(t));
+  const td = todayStr(), we = weekEndStr(), ws = weekKey();
   const pos = t => WEEK.indexOf(t.day);
-  const late = open.filter(t => pos(t) > -1 && pos(t) < ti).sort(byDay);
-  const today = open.filter(t => t.day === tk);
-  const anytime = open.filter(t => t.day === 'inne');
-  const later = open.filter(t => pos(t) > ti).sort(byDay);
-  const done = mine.filter(isDone).sort(byDay);
+  const late = open.filter(t => t.date ? t.date < td : pos(t) > -1 && pos(t) < ti).sort(byDay);
+  const isToday = t => t.date ? t.date === td : t.day === tk;
+  const today = open.filter(isToday);
+  const anytime = open.filter(t => !t.date && t.day === 'inne');
+  const later = open.filter(t => t.date ? t.date > td && t.date <= we : pos(t) > ti).sort(byDay);
+  const planned = open.filter(t => t.date && t.date > we).sort(byDay);
+  const done = mine.filter(t => isDone(t) && (!t.date || (t.date >= ws && t.date <= we))).sort(byDay);
   const date = new Date().toLocaleDateString('pl-PL', {weekday:'long', day:'numeric', month:'long'});
-  const allDoneToday = !today.length && mine.some(t => t.day === tk);
+  const allDoneToday = !today.length && mine.some(isToday);
   return `<section class="hello"><h1>Cześć, ${esc(me.name)}!</h1><p>${esc(date)}</p></section>
     ${pushBanner()}
-    ${late.length ? block('Zaległe z tego tygodnia', 'late', late, {day:true}) : ''}
+    ${late.length ? block('Zaległe', 'late', late, {day:true}) : ''}
     ${block('Na dziś', 'today', today, {empty: allDoneToday ? 'Wszystko na dziś zrobione. Brawo!' : 'Na dziś nic. Wolne!'})}
     ${anytime.length ? block('W tym tygodniu, kiedy chcesz', '', anytime) : ''}
     ${later.length ? block('Później w tym tygodniu', '', later, {day:true, small:true}) : ''}
+    ${planned.length ? block('Zaplanowane na później', '', planned, {day:true, small:true}) : ''}
     ${done.length ? `<div class="doneblk">${block('Zrobione', '', done, {small:true})}</div>` : ''}`;
 }
 
@@ -120,7 +137,7 @@ function viewHouse(){
       <button class="wbtn" data-act="week" data-d="1" aria-label="Następny tydzień">›</button>
       ${cur ? '' : '<button class="btn ghost wnow" data-act="week" data-d="0">Wróć do tego tygodnia</button>'}
     </div>
-    ${cur ? '' : `<p class="hint wnote">Zadania powtarzają się co tydzień. ${off < 0 ? 'Odhaczenia z minionych tygodni nie są zapisywane.' : 'Odhaczać będzie można w tym tygodniu.'}</p>`}`;
+    ${cur ? '' : `<p class="hint wnote">Zadania „co tydzień” odhacza się tylko w bieżącym tygodniu${off < 0 ? ' (odhaczenia z minionych tygodni nie są zapisywane)' : ''}. Zadania na konkretny dzień można odhaczać zawsze.</p>`}`;
   const f = S.filter.filter(id => person(id));                       // pomiń usunięte osoby
   const shown = f.length ? S.people.filter(p => f.includes(p.id)) : S.people;
   const visible = S.tasks.filter(t => whoIds(t).length && (!f.length || whoIds(t).some(id => f.includes(id))));
@@ -131,15 +148,17 @@ function viewHouse(){
       <span class="fsep"></span>
       ${S.people.map(p => `<button class="fchip" data-act="flt" data-f="${esc(p.id)}" style="--c:${esc(p.color)}" aria-pressed="${f.includes(p.id)}">${esc(p.name)}</button>`).join('')}
     </div>`;
+  const ws = weekKey(), we = weekEndStr();
+  const thisWeek = visible.filter(t => !t.date || (t.date >= ws && t.date <= we));
   const progress = !cur ? '' : shown.map(p => {
-    const all = visible.filter(t => hasPerson(t, p.id)), d = all.filter(isDone).length;
+    const all = thisWeek.filter(t => hasPerson(t, p.id)), d = all.filter(isDone).length;
     return `<div class="pp" style="--c:${esc(p.color)}"><b>${esc(p.name)}</b><span></span><small>${d} z ${all.length}</small><span class="bar"><i style="width:${all.length ? Math.round(d / all.length * 100) : 0}%"></i></span></div>`;
   }).join('');
-  const list = k => visible.filter(t => t.day === k).sort(byPerson);
+  const list = (k, i) => visible.filter(t => t.date ? i != null && t.date === ymd(dateOf(i)) : t.day === k).sort(byPerson);
   const notes = l => l.length ? `<ul class="notes small">${l.map(t => note(t, {who:true, other:!cur})).join('')}</ul>` : '<p class="empty">—</p>';
   const cols = WEEK.map((k, i) => `<section class="day${i === ti ? ' now' : ''}${i < ti ? ' past' : ''}">
       <h2><b>${DAY[k][1]}</b><span class="date">${fmt(dateOf(i))}</span>${i === ti ? '<em>dziś</em>' : ''}</h2>
-      ${notes(list(k))}
+      ${notes(list(k, i))}
     </section>`).join('');
   return `<section class="hello"><h1>Cały dom</h1><p>Kto co ma w tygodniu i ile już zrobił</p></section>
     ${S.demo ? pushBanner() : ''}
@@ -167,8 +186,37 @@ dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[
 
 function openTask(t){
   const isNew = !t;
-  t = t || {title:'', person:S.me, people:[S.me], day:todayKey()};
+  t = t || {title:'', person:S.me, people:[S.me], date:todayStr(), day:null};
   const sel = whoIds(t);
+  // „Kiedy?”: jednorazowo w wybrany dzień (kalendarz miesiąca) albo co tydzień
+  const W = {mode: t.date ? 'date' : 'week', date: t.date || todayStr(), day: t.day || todayKey()};
+  W.month = parseYmd(W.date); W.month.setDate(1);
+  const MONTHS = ['styczeń','luty','marzec','kwiecień','maj','czerwiec','lipiec','sierpień','wrzesień','październik','listopad','grudzień'];
+  const monthGrid = () => {
+    const y = W.month.getFullYear(), m = W.month.getMonth(), td = todayStr();
+    const lead = (new Date(y, m, 1).getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
+    const thisMonth = new Date(); thisMonth.setDate(1);
+    const canBack = y > thisMonth.getFullYear() || (y === thisMonth.getFullYear() && m > thisMonth.getMonth());
+    let cells = '';
+    for (let i = 0; i < lead; i++) cells += '<span></span>';
+    for (let d = 1; d <= days; d++) {
+      const s = `${y}-${pad(m + 1)}-${pad(d)}`, past = s < td && s !== t.date;
+      cells += `<button type="button" class="cday${s === td ? ' today' : ''}${s === W.date ? ' sel' : ''}" data-date="${s}" ${past ? 'disabled' : ''} aria-pressed="${s === W.date}" aria-label="${esc(fmtDate(s))}">${d}</button>`;
+    }
+    return `<div class="cal">
+      <div class="calhead">
+        <button type="button" class="wbtn" data-mon="-1" ${canBack ? '' : 'disabled'} aria-label="Poprzedni miesiąc">‹</button>
+        <b>${MONTHS[m]} ${y}</b>
+        <button type="button" class="wbtn" data-mon="1" aria-label="Następny miesiąc">›</button>
+      </div>
+      <div class="calgrid">${['PN','WT','ŚR','CZ','PT','SO','ND'].map(x => `<small>${x}</small>`).join('')}${cells}</div>
+      <p class="hint calsel">Wybrany dzień: <b>${esc(parseYmd(W.date).toLocaleDateString('pl-PL', {weekday:'long', day:'numeric', month:'long'}))}</b></p>
+    </div>`;
+  };
+  const whenHtml = () => W.mode === 'date' ? monthGrid()
+    : `<div class="chips">${DAYS.map(([k, s]) =>
+        `<label class="chip"><input type="radio" name="day" value="${k}" ${k === W.day ? 'checked' : ''}><span>${s}</span></label>`).join('')}</div>
+       <p class="hint">Zadanie powtarza się w każdym tygodniu.</p>`;
   sheet(`<form id="tf">
     <h2>${isNew ? 'Nowe zadanie' : 'Zadanie'}</h2>
     <label for="tt">Co trzeba zrobić?</label>
@@ -178,8 +226,12 @@ function openTask(t){
       ${S.people.map(p =>
       `<label class="chip" style="--c:${esc(p.color)}"><input type="checkbox" name="person" value="${esc(p.id)}" ${sel.includes(p.id) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`).join('')}</div>
       <p class="hint" id="twho" hidden>Zaznacz co najmniej jedną osobę.</p></fieldset>
-    <fieldset><legend>Kiedy?</legend><div class="chips">${DAYS.map(([k, s]) =>
-      `<label class="chip"><input type="radio" name="day" value="${k}" ${k === t.day ? 'checked' : ''} required><span>${s}</span></label>`).join('')}</div></fieldset>
+    <fieldset><legend>Kiedy?</legend>
+      <div class="seg" role="radiogroup">
+        <label><input type="radio" name="mode" value="date" ${W.mode === 'date' ? 'checked' : ''}><span>W konkretny dzień</span></label>
+        <label><input type="radio" name="mode" value="week" ${W.mode === 'week' ? 'checked' : ''}><span>Co tydzień</span></label>
+      </div>
+      <div id="twhen">${whenHtml()}</div></fieldset>
     <div class="row">
       ${isNew ? '' : '<button type="button" class="btn ghost danger" id="tdel">Usuń</button>'}
       <span></span>
@@ -190,12 +242,22 @@ function openTask(t){
   const boxes = [...$('#tf').querySelectorAll('input[name=person]')], all = $('#tall');
   all.onchange = () => { boxes.forEach(b => b.checked = all.checked); $('#twho').hidden = true; };
   boxes.forEach(b => b.onchange = () => { all.checked = boxes.every(x => x.checked); $('#twho').hidden = true; });
+  const redraw = () => { $('#twhen').innerHTML = whenHtml(); };
+  $('#tf').querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => { W.mode = r.value; redraw(); });
+  $('#twhen').onclick = e => {
+    const c = e.target.closest('[data-date]'), mv = e.target.closest('[data-mon]');
+    if (c && !c.disabled) { W.date = c.dataset.date; redraw(); }
+    if (mv && !mv.disabled) { W.month.setMonth(W.month.getMonth() + +mv.dataset.mon); redraw(); }
+  };
+  $('#twhen').onchange = e => { if (e.target.name === 'day') W.day = e.target.value; };
   $('#tf').onsubmit = async e => {
     e.preventDefault();
     const f = new FormData(e.target);
     const people = f.getAll('person').map(String);
     if (!people.length) { $('#twho').hidden = false; return; }
-    const d = {title: String(f.get('title')).trim(), person: people[0], people, day: f.get('day')};
+    const d = {title: String(f.get('title')).trim(), person: people[0], people,
+      ...(W.mode === 'date' ? {date: W.date, day: null} : {date: null, day: W.day})};
+    if (!isNew && !!t.date !== (W.mode === 'date')) d.done = null;   // zmiana rodzaju zadania = od nowa nieodhaczone
     if (!d.title) return;
     closeSheet();
     try { isNew ? await api.add({...d, done:null}) : await api.update(t.id, d); toast(isNew ? 'Dodano.' : 'Zapisano.'); }
@@ -204,7 +266,7 @@ function openTask(t){
   const del = $('#tdel');
   if (del) del.onclick = async () => {
     closeSheet();
-    const copy = {title:t.title, person:t.person, people:whoIds(t), day:t.day, done:t.done ?? null};
+    const copy = {title:t.title, person:t.person, people:whoIds(t), day:t.day ?? null, date:t.date ?? null, done:t.done ?? null};
     try { await api.remove(t.id); toast('Usunięto zadanie.', {label:'Cofnij', fn: () => api.add(copy)}); }
     catch (err) { fail(err); }
   };
@@ -332,6 +394,9 @@ function startDemo(){
     const people = [].concat(who);
     return {id:id(), title, person:people[0], people, day, done: i % 4 === 1 ? wk : null};
   });
+  const inDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
+  sample.push({id:id(), title:'Dentysta', person:'p2', people:['p2'], day:null, date:inDays(2), done:null},
+              {id:id(), title:'Odebrać paczkę', person:'p3', people:['p3'], day:null, date:inDays(12), done:null});
   let s; try { s = JSON.parse(store.get('obw-demo')); } catch {}
   s = s || {people: DEFAULT_PEOPLE, tasks: sample};
   const save = () => { store.set('obw-demo', JSON.stringify(s)); S.people = s.people; S.tasks = s.tasks; S.ready = true; render(); };
