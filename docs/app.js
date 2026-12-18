@@ -56,6 +56,44 @@ const firstIdx = t => Math.min(...whoIds(t).map(id => S.people.indexOf(person(id
 const byDay = (a, b) => whenKey(a) < whenKey(b) ? -1 : whenKey(a) > whenKey(b) ? 1 : 0;
 const byPerson = (a, b) => firstIdx(a) - firstIdx(b) || whoIds(b).length - whoIds(a).length;
 
+// ---------- gratyfikacja: punkty, poziomy, ranking ----------
+// 1 zadanie = 1 punkt dla osoby, która je odhaczyła (doneBy)
+const weekPts = id => S.tasks.filter(t => t.doneBy === id && t.done === weekKey()).length;
+const allPts  = id => S.tasks.filter(t => t.doneBy === id && t.done).length;
+const LEVELS = [[0, 'Początkujący', '🌱'], [5, 'Pomocnik', '🧹'], [15, 'Złota rączka', '🛠️'], [30, 'Mistrz porządku', '🏅'], [60, 'Bohater domu', '🦸'], [100, 'Legenda domu', '👑']];
+const level = pts => { let i = 0; while (i + 1 < LEVELS.length && pts >= LEVELS[i + 1][0]) i++; return {i, name: LEVELS[i][1], icon: LEVELS[i][2], from: LEVELS[i][0], to: LEVELS[i + 1]?.[0]}; };
+const PRAISE = ['Brawo!', 'Super robota!', 'Tak trzymać!', 'Ekstra!', 'Dom ci dziękuje!', 'Jesteś niezastąpiony/a!', 'Mistrzostwo!', 'Pięknie!'];
+const MEDAL = ['🥇', '🥈', '🥉'];
+function ranking(){
+  const rows = S.people.map(p => ({p, w: weekPts(p.id)})).sort((a, b) => b.w - a.w || S.people.indexOf(a.p) - S.people.indexOf(b.p));
+  if (!rows.some(r => r.w)) return `<section class="rank"><h2>🏆 Ranking tygodnia</h2><p class="empty">Jeszcze nikt nie zdobył punktu. Kto pierwszy?</p></section>`;
+  let place = 0, prev = null;
+  return `<section class="rank"><h2>🏆 Ranking tygodnia</h2><ol>${rows.map((r, i) => {
+    if (r.w !== prev) { place = i; prev = r.w; }
+    const lv = level(allPts(r.p.id));
+    return `<li style="--c:${esc(r.p.color)}"><span class="pl">${r.w ? (MEDAL[place] || place + 1 + '.') : '–'}</span><b>${esc(r.p.name)}</b><small>${lv.icon} ${esc(lv.name)}</small><span class="pts">${r.w} pkt</span></li>`;
+  }).join('')}</ol></section>`;
+}
+function myStats(id){
+  const w = weekPts(id), a = allPts(id), lv = level(a);
+  const pct = lv.to ? Math.round((a - lv.from) / (lv.to - lv.from) * 100) : 100;
+  const pos = S.people.map(p => weekPts(p.id)).filter(x => x > w).length + 1;
+  return `<section class="stats">
+    <div class="lv"><span class="ic" aria-hidden="true">${lv.icon}</span><div><b>${esc(lv.name)}</b>
+      <small>${lv.to ? `${a} pkt · do poziomu „${esc(LEVELS[lv.i + 1][1])}” brakuje ${lv.to - a}` : `${a} pkt · najwyższy poziom!`}</small>
+      <span class="bar"><i style="width:${pct}%"></i></span></div></div>
+    <div class="wk"><b>${w}</b><small>pkt w tym tygodniu${w ? ` · ${pos}. miejsce` : ''}</small></div>
+  </section>`;
+}
+function confetti(){
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box = document.createElement('div'); box.className = 'confetti'; box.setAttribute('aria-hidden', 'true');
+  const cols = ['#e23b3b', '#1f4fb5', '#f5b301', '#22a06b', '#9b5de5', '#ff8a00'];
+  box.innerHTML = Array.from({length: 40}, (_, i) =>
+    `<i style="left:${Math.random() * 100}%;background:${cols[i % cols.length]};animation-delay:${Math.random() * .25}s;--x:${(Math.random() * 2 - 1) * 120}px;--r:${Math.random() * 720}deg"></i>`).join('');
+  document.body.appendChild(box); setTimeout(() => box.remove(), 2200);
+}
+
 // ---------- widoki ----------
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -114,6 +152,7 @@ function viewMine(){
   const date = new Date().toLocaleDateString('pl-PL', {weekday:'long', day:'numeric', month:'long'});
   const allDoneToday = !today.length && mine.some(isToday);
   return `<section class="hello"><h1>Cześć, ${esc(me.name)}!</h1><p>${esc(date)}</p></section>
+    ${myStats(me.id)}
     ${pushBanner()}
     ${late.length ? block('Zaległe', 'late', late, {day:true}) : ''}
     ${block('Na dziś', 'today', today, {empty: allDoneToday ? 'Wszystko na dziś zrobione. Brawo!' : 'Na dziś nic. Wolne!'})}
@@ -166,7 +205,8 @@ function viewHouse(){
     ${nav}
     ${progress ? `<div class="progress">${progress}</div>` : ''}
     <div class="week${cur ? '' : ' other'}">${cols}</div>
-    <section class="day anyday"><h2><b>INNE</b> ${DAY.inne[2]}</h2>${notes(list('inne'))}</section>`;
+    <section class="day anyday"><h2><b>INNE</b> ${DAY.inne[2]}</h2>${notes(list('inne'))}</section>
+    ${cur ? ranking() : ''}`;
 }
 
 function render(){
@@ -353,7 +393,15 @@ document.addEventListener('click', async e => {
   switch (b.dataset.act) {
     case 'toggle': {
       const was = isDone(t);
-      try { await api.update(id, {done: was ? null : weekKey(), doneBy: was ? null : S.me}); if (!was) toast('Zrobione. Brawo!'); }
+      if (!was) confetti();
+      try {
+        const before = level(allPts(S.me)).i;
+        await api.update(id, {done: was ? null : weekKey(), doneBy: was ? null : S.me});
+        if (!was) {
+          const lv = level(allPts(S.me));
+          toast(lv.i > before ? `${lv.icon} Nowy poziom: ${lv.name}!` : `+1 pkt · ${PRAISE[Math.floor(Math.random() * PRAISE.length)]}`);
+        }
+      }
       catch (err) { fail(err); }
       break;
     }
@@ -394,7 +442,7 @@ function startDemo(){
     ['Okna w kuchni','p5','inne'], ['Sprzątanie całego domu',['p1','p2','p3','p4','p5'],'sob'], ['Mycie auta',['p3','p4'],'nd']
   ].map(([title, who, day], i) => {
     const people = [].concat(who);
-    return {id:id(), title, person:people[0], people, day, done: i % 4 === 1 ? wk : null};
+    return {id:id(), title, person:people[0], people, day, done: i % 4 === 1 ? wk : null, doneBy: i % 4 === 1 ? people[0] : null};
   });
   const inDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
   sample.push({id:id(), title:'Dentysta', person:'p2', people:['p2'], day:null, date:inDays(2), done:null},

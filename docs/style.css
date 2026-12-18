@@ -151,6 +151,29 @@ main{max-width:1240px;margin:0 auto;padding:0 16px}
 .anyday .notes{grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr))}
 .meta{flex-wrap:wrap}
 .chip.all span{border-style:dashed}
+/* gratyfikacja */
+.stats{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 4px}
+.stats>div{background:var(--panel);border-radius:14px;padding:10px 14px}
+.stats .lv{flex:1 1 230px;display:flex;align-items:center;gap:12px}
+.stats .lv>div{flex:1;display:grid;gap:2px}
+.stats .ic{font-size:34px;line-height:1}
+.stats b{font-weight:800}
+.stats small{color:var(--soft);font-weight:700;font-size:13px}
+.stats .bar{display:block;height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:3px}
+.stats .bar i{display:block;height:100%;background:linear-gradient(90deg,#f5b301,#e23b3b);border-radius:4px}
+.stats .wk{flex:0 1 auto;display:grid;align-content:center;text-align:center;min-width:110px}
+.stats .wk b{font:700 34px/1 Kalam,cursive;color:var(--blue-ink)}
+.rank{margin:18px 0 0;padding:12px 14px;border-radius:16px;border:2px solid var(--line)}
+.rank h2{margin:0 0 8px;font:700 24px/1.1 Kalam,cursive;color:var(--blue-ink)}
+.rank ol{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.rank li{display:grid;grid-template-columns:36px auto 1fr auto;align-items:center;gap:8px;padding:6px 10px;border-radius:12px;background:var(--panel);box-shadow:inset 4px 0 0 var(--c)}
+.rank li:first-child{background:light-dark(#fff6d6,#3a3214)}
+.rank .pl{font-size:22px;text-align:center;font-weight:800;color:var(--soft)}
+.rank li small{color:var(--soft);font-weight:700;font-size:13px}
+.rank .pts{font-weight:800}
+.confetti{position:fixed;inset:0;pointer-events:none;z-index:50;overflow:hidden}
+.confetti i{position:absolute;top:-12px;width:9px;height:14px;border-radius:2px;animation:fall 1.8s cubic-bezier(.3,.6,.5,1) forwards}
+@keyframes fall{to{transform:translate(var(--x),105vh) rotate(var(--r));opacity:.2}}
 /* „Kiedy?”: przełącznik i kalendarz miesiąca */
 .seg{display:flex;gap:0;margin-bottom:10px;border:2px solid var(--line);border-radius:24px;padding:3px}
 .seg label{flex:1}
