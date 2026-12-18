@@ -82,6 +82,16 @@ main{max-width:1240px;margin:0 auto;padding:0 16px}
 .pp .bar{grid-column:1/-1;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
 .pp .bar i{display:block;height:100%;background:var(--c)}
 .pp small{color:var(--soft);font-weight:700;font-size:14px}
+/* filtr w „Cały dom” */
+.filters{display:flex;gap:8px;margin:14px -16px 0;padding:2px 16px 6px;overflow-x:auto;scrollbar-width:none}
+.filters::-webkit-scrollbar{display:none}
+@media(min-width:700px){.filters{flex-wrap:wrap;margin-inline:0;padding-inline:0;overflow:visible}}
+.fchip{flex:none;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:22px;border:2px solid var(--line);background:var(--bg);font-weight:800}
+.fchip[style]::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--c)}
+.fchip[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.fchip[aria-pressed=true]::before{box-shadow:0 0 0 2px #fff}
+.fsep{flex:none;width:2px;margin:8px 2px;background:var(--line);border-radius:1px}
+
 /* kalendarz tygodniowy: 7 kolumn; na telefonie przewijany w bok */
 .week{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(220px,78%);gap:10px;margin:18px -16px 0;padding:4px 16px 12px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:16px;overscroll-behavior-x:contain}
 @media(min-width:700px){.week{grid-auto-columns:minmax(220px,40%)}}

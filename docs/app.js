@@ -29,7 +29,8 @@ const store = {
 
 const S = {
   people: DEFAULT_PEOPLE, tasks: [], ready: false, demo: true,
-  me: store.get('obw-me'), tab: store.get('obw-tab') || 'moje', pushOn: store.get('obw-push') === '1'
+  me: store.get('obw-me'), tab: store.get('obw-tab') || 'moje', pushOn: store.get('obw-push') === '1',
+  filter: (store.get('obw-filter') || '').split(',').filter(Boolean)   // filtr w „Cały dom”: [] = wszyscy
 };
 let api;
 
@@ -110,8 +111,17 @@ function viewHouse(){
   const dateOf = i => { const d = new Date(mon); d.setDate(mon.getDate() + i); return d; };
   const fmt = d => `${d.getDate()}.${pad(d.getMonth() + 1)}`;
   const range = `${fmt(dateOf(0))} – ${fmt(dateOf(6))}`;
-  const visible = S.tasks.filter(t => whoIds(t).length);
-  const progress = S.people.map(p => {
+  const f = S.filter.filter(id => person(id));                       // pomiń usunięte osoby
+  const shown = f.length ? S.people.filter(p => f.includes(p.id)) : S.people;
+  const visible = S.tasks.filter(t => whoIds(t).length && (!f.length || whoIds(t).some(id => f.includes(id))));
+  const isMine = f.length === 1 && f[0] === S.me;
+  const filters = `<div class="filters" role="group" aria-label="Pokaż zadania">
+      <button class="fchip" data-act="flt" data-f="all" aria-pressed="${!f.length}">Wszyscy</button>
+      <button class="fchip" data-act="flt" data-f="me" aria-pressed="${isMine}">Moje</button>
+      <span class="fsep"></span>
+      ${S.people.map(p => `<button class="fchip" data-act="flt" data-f="${esc(p.id)}" style="--c:${esc(p.color)}" aria-pressed="${f.includes(p.id)}">${esc(p.name)}</button>`).join('')}
+    </div>`;
+  const progress = shown.map(p => {
     const all = visible.filter(t => hasPerson(t, p.id)), d = all.filter(isDone).length;
     return `<div class="pp" style="--c:${esc(p.color)}"><b>${esc(p.name)}</b><span></span><small>${d} z ${all.length}</small><span class="bar"><i style="width:${all.length ? Math.round(d / all.length * 100) : 0}%"></i></span></div>`;
   }).join('');
@@ -123,6 +133,7 @@ function viewHouse(){
     </section>`).join('');
   return `<section class="hello"><h1>Cały dom</h1><p>Tydzień ${range}: kto co ma i ile już zrobił</p></section>
     ${S.demo ? pushBanner() : ''}
+    ${filters}
     <div class="progress">${progress}</div>
     <div class="week" id="week">${cols}</div>
     <section class="day anyday"><h2><b>INNE</b> ${DAY.inne[2]}</h2>${notes(list('inne'))}</section>`;
@@ -277,6 +288,16 @@ document.addEventListener('click', async e => {
     case 'edit': openTask(t); break;
     case 'new': openTask(); break;
     case 'me': setMe(b.dataset.pid); break;
+    case 'flt': {
+      const v = b.dataset.f;
+      let f = S.filter.filter(id => person(id));
+      if (v === 'all') f = [];
+      else if (v === 'me') f = f.length === 1 && f[0] === S.me ? [] : [S.me];
+      else f = f.includes(v) ? f.filter(id => id !== v) : [...f, v];   // kilka osób naraz
+      if (f.length === S.people.length) f = [];                         // wszyscy zaznaczeni = bez filtra
+      S.filter = f; store.set('obw-filter', f.join(',') || null); render();
+      break;
+    }
     case 'push': enablePush(); break;
     case 'settings': if (S.ready) openSettings(); break;
   }
