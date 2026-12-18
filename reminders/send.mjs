@@ -49,18 +49,21 @@ tokSnap.docs.forEach(d => { (tokensOf[d.data().person] ||= []).push(d.id); });
 let sentCount = 0;
 for (const p of people) {
   // zadanie może mieć kilka osób (t.people); starsze zadania mają tylko t.person
-  const open = tasks.filter(t => (Array.isArray(t.people) && t.people.length ? t.people : [t.person]).includes(p.id) && t.done !== week);
+  // zadania jednorazowe mają t.date ('RRRR-MM-DD'), cotygodniowe – t.day
+  const open = tasks.filter(t => (Array.isArray(t.people) && t.people.length ? t.people : [t.person]).includes(p.id)
+    && (t.date ? !t.done : t.done !== week));
+  const isToday = t => t.date ? t.date === today : t.day === dayKey;
   const tokens = tokensOf[p.id] || [];
   let list, title, body;
   if (mode === 'rano') {
-    list = open.filter(t => t.day === dayKey);
-    const anytime = dayKey === 'pon' ? open.filter(t => t.day === 'inne') : [];
+    list = open.filter(isToday);
+    const anytime = dayKey === 'pon' ? open.filter(t => !t.date && t.day === 'inne') : [];
     if (!list.length && !anytime.length) continue;
     title = `Dzień dobry, ${p.name}!`;
     body = (list.length ? `Na dziś: ${list.map(t => t.title).join(', ')}` : 'Na dziś nic.')
          + (anytime.length ? ` W tym tygodniu: ${anytime.map(t => t.title).join(', ')}` : '');
   } else {
-    list = open.filter(t => t.day === dayKey || (dayKey === 'pt' && t.day === 'inne'));
+    list = open.filter(t => isToday(t) || (dayKey === 'pt' && !t.date && t.day === 'inne'));
     if (!list.length) continue;
     title = `Przypominajka, ${p.name}`;
     body = `Jeszcze nie odhaczone: ${list.map(t => t.title).join(', ')}`;
