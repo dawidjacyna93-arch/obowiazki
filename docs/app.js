@@ -12,7 +12,7 @@ const ORDER = DAYS.map(d => d[0]);
 const DEFAULT_PEOPLE = [
   {id:'p1', name:'Domi',    color:'#e4572e'},
   {id:'p2', name:'Aga',     color:'#2e86de'},
-  {id:'p3', name:'Rofoł',   color:'#20a36b'},
+  {id:'p3', name:'Rafał', color:'#20a36b'},
   {id:'p4', name:'Piotrek', color:'#9b5de5'},
   {id:'p5', name:'Mama',    color:'#f08c00'}
 ];
