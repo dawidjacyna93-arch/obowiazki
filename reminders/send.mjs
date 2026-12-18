@@ -48,7 +48,8 @@ tokSnap.docs.forEach(d => { (tokensOf[d.data().person] ||= []).push(d.id); });
 
 let sentCount = 0;
 for (const p of people) {
-  const open = tasks.filter(t => t.person === p.id && t.done !== week);
+  // zadanie może mieć kilka osób (t.people); starsze zadania mają tylko t.person
+  const open = tasks.filter(t => (Array.isArray(t.people) && t.people.length ? t.people : [t.person]).includes(p.id) && t.done !== week);
   const tokens = tokensOf[p.id] || [];
   let list, title, body;
   if (mode === 'rano') {
