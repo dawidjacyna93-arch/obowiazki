@@ -186,21 +186,23 @@ dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[
 
 function openTask(t){
   const isNew = !t;
-  t = t || {title:'', person:S.me, people:[S.me], date:todayStr(), day:null};
+  // nowe zadanie z „Cały dom” przy przeglądaniu innego tygodnia: domyślnie ten sam dzień tygodnia w tamtym tygodniu
+  const startDate = () => { if (S.tab !== 'dom' || !S.weekOff) return todayStr(); const d = new Date(); d.setDate(d.getDate() + S.weekOff * 7); return ymd(d); };
+  t = t || {title:'', person:S.me, people:[S.me], date:startDate(), day:null};
   const sel = whoIds(t);
   // „Kiedy?”: jednorazowo w wybrany dzień (kalendarz miesiąca) albo co tydzień
-  const W = {mode: t.date ? 'date' : 'week', date: t.date || todayStr(), day: t.day || todayKey()};
+  const W = {mode: t.date ? 'date' : 'week', date: t.date || (WEEK.includes(t.day) ? whenKey(t) : todayStr()), day: t.day || todayKey()};
   W.month = parseYmd(W.date); W.month.setDate(1);
   const MONTHS = ['styczeń','luty','marzec','kwiecień','maj','czerwiec','lipiec','sierpień','wrzesień','październik','listopad','grudzień'];
   const monthGrid = () => {
     const y = W.month.getFullYear(), m = W.month.getMonth(), td = todayStr();
     const lead = (new Date(y, m, 1).getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
-    const thisMonth = new Date(); thisMonth.setDate(1);
+    const thisMonth = parseYmd(weekKey()); thisMonth.setDate(1);
     const canBack = y > thisMonth.getFullYear() || (y === thisMonth.getFullYear() && m > thisMonth.getMonth());
     let cells = '';
     for (let i = 0; i < lead; i++) cells += '<span></span>';
     for (let d = 1; d <= days; d++) {
-      const s = `${y}-${pad(m + 1)}-${pad(d)}`, past = s < td && s !== t.date;
+      const s = `${y}-${pad(m + 1)}-${pad(d)}`, past = s < weekKey() && s !== t.date;   // od poniedziałku bieżącego tygodnia
       cells += `<button type="button" class="cday${s === td ? ' today' : ''}${s === W.date ? ' sel' : ''}" data-date="${s}" ${past ? 'disabled' : ''} aria-pressed="${s === W.date}" aria-label="${esc(fmtDate(s))}">${d}</button>`;
     }
     return `<div class="cal">
@@ -257,7 +259,7 @@ function openTask(t){
     if (!people.length) { $('#twho').hidden = false; return; }
     const d = {title: String(f.get('title')).trim(), person: people[0], people,
       ...(W.mode === 'date' ? {date: W.date, day: null} : {date: null, day: W.day})};
-    if (!isNew && !!t.date !== (W.mode === 'date')) d.done = null;   // zmiana rodzaju zadania = od nowa nieodhaczone
+    if (!isNew && !!t.date !== (W.mode === 'date')) d.done = isDone(t) ? weekKey() : null;   // zmiana rodzaju: zachowaj odhaczenie
     if (!d.title) return;
     closeSheet();
     try { isNew ? await api.add({...d, done:null}) : await api.update(t.id, d); toast(isNew ? 'Dodano.' : 'Zapisano.'); }
