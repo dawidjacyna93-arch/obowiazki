@@ -34,16 +34,25 @@ const S = {
 let api;
 
 const person = id => S.people.find(p => p.id === id);
+// zadanie może mieć kilka osób (t.people); starsze zadania mają tylko t.person
+const whoIds = t => (Array.isArray(t.people) && t.people.length ? t.people : [t.person]).filter(id => person(id));
+const hasPerson = (t, id) => whoIds(t).includes(id);
+const isAll = t => S.people.length > 1 && S.people.every(p => hasPerson(t, p.id));
+const firstIdx = t => Math.min(...whoIds(t).map(id => S.people.indexOf(person(id))), 99);
 const byDay = (a, b) => ORDER.indexOf(a.day) - ORDER.indexOf(b.day);
-const byPerson = (a, b) => S.people.indexOf(person(a.person)) - S.people.indexOf(person(b.person));
+const byPerson = (a, b) => firstIdx(a) - firstIdx(b) || whoIds(b).length - whoIds(a).length;
 
 // ---------- widoki ----------
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 function note(t, o = {}){
-  const p = person(t.person), d = isDone(t);
+  const d = isDone(t), ids = whoIds(t);
+  const mates = o.who ? ids : ids.filter(id => id !== S.me);   // w „Moje” pokaż, z kim się dzieli zadanie
+  const who = !mates.length ? ''
+    : isAll(t) ? `${S.people.map(p => `<i style="background:${esc(p.color)}"></i>`).join('')}Wszyscy`
+    : mates.map(id => { const p = person(id); return `<i style="background:${esc(p.color)}"></i>${esc(p.name)}`; }).join(' ');
   const meta = [
-    o.who ? `<i style="background:${esc(p?.color)}"></i>${esc(p?.name)}` : '',
+    !who ? '' : o.who || isAll(t) ? who : `razem z: ${who}`,
     o.day ? esc(DAY[t.day]?.[2]) : ''
   ].filter(Boolean).join(' · ');
   return `<li class="note${d ? ' done' : ''}" data-id="${esc(t.id)}">
@@ -76,7 +85,7 @@ function picker(){
 function viewMine(){
   const me = person(S.me);
   const ti = todayIdx(), tk = WEEK[ti];
-  const mine = S.tasks.filter(t => t.person === me.id);
+  const mine = S.tasks.filter(t => hasPerson(t, me.id));
   const open = mine.filter(t => !isDone(t));
   const pos = t => WEEK.indexOf(t.day);
   const late = open.filter(t => pos(t) > -1 && pos(t) < ti).sort(byDay);
@@ -96,22 +105,27 @@ function viewMine(){
 }
 
 function viewHouse(){
-  const tk = todayKey();
-  const days = DAYS.filter(([k]) => (k !== 'sob' && k !== 'nd') || S.tasks.some(t => t.day === k));
+  const ti = todayIdx();
+  const mon = new Date(); mon.setDate(mon.getDate() - ti);
+  const dateOf = i => { const d = new Date(mon); d.setDate(mon.getDate() + i); return d; };
+  const fmt = d => `${d.getDate()}.${pad(d.getMonth() + 1)}`;
+  const range = `${fmt(dateOf(0))} – ${fmt(dateOf(6))}`;
+  const visible = S.tasks.filter(t => whoIds(t).length);
   const progress = S.people.map(p => {
-    const all = S.tasks.filter(t => t.person === p.id), d = all.filter(isDone).length;
+    const all = visible.filter(t => hasPerson(t, p.id)), d = all.filter(isDone).length;
     return `<div class="pp" style="--c:${esc(p.color)}"><b>${esc(p.name)}</b><span></span><small>${d} z ${all.length}</small><span class="bar"><i style="width:${all.length ? Math.round(d / all.length * 100) : 0}%"></i></span></div>`;
   }).join('');
-  return `<section class="hello"><h1>Cały dom</h1><p>Ten tydzień: kto ile już zrobił</p></section>
+  const list = k => visible.filter(t => t.day === k).sort(byPerson);
+  const notes = l => l.length ? `<ul class="notes small">${l.map(t => note(t, {who:true})).join('')}</ul>` : '<p class="empty">—</p>';
+  const cols = WEEK.map((k, i) => `<section class="day${i === ti ? ' now' : ''}${i < ti ? ' past' : ''}" ${i === ti ? 'id="today"' : ''}>
+      <h2><b>${DAY[k][1]}</b><span class="date">${fmt(dateOf(i))}</span>${i === ti ? '<em>dziś</em>' : ''}</h2>
+      ${notes(list(k))}
+    </section>`).join('');
+  return `<section class="hello"><h1>Cały dom</h1><p>Tydzień ${range}: kto co ma i ile już zrobił</p></section>
     ${S.demo ? pushBanner() : ''}
     <div class="progress">${progress}</div>
-    <div class="board">${days.map(([k, short, long]) => {
-      const list = S.tasks.filter(t => t.day === k && person(t.person)).sort(byPerson);
-      return `<section class="day${k === tk ? ' now' : ''}">
-        <h2><b>${short}</b> ${k === 'inne' ? long : ''}${k === tk ? '<em>dziś</em>' : ''}</h2>
-        ${list.length ? `<ul class="notes small">${list.map(t => note(t, {who:true})).join('')}</ul>` : '<p class="empty">Nic.</p>'}
-      </section>`;
-    }).join('')}</div>`;
+    <div class="week" id="week">${cols}</div>
+    <section class="day anyday"><h2><b>INNE</b> ${DAY.inne[2]}</h2>${notes(list('inne'))}</section>`;
 }
 
 function render(){
@@ -120,7 +134,10 @@ function render(){
   $('#add').hidden = !me;
   $('#who').textContent = me ? me.name : '';
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === S.tab));
+  const old = $('#week'), keep = old ? old.scrollLeft : null;   // nie przewijaj kalendarza przy każdej zmianie danych
   $('#view').innerHTML = !S.ready ? '<p class="empty">Ładowanie…</p>' : !me ? picker() : S.tab === 'dom' ? viewHouse() : viewMine();
+  const week = $('#week');
+  if (week) week.scrollLeft = keep ?? Math.max(0, ($('#today')?.offsetLeft ?? 0) - week.offsetLeft - 8);
 }
 
 // ---------- arkusz (okienko od dołu) ----------
@@ -131,13 +148,17 @@ dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[
 
 function openTask(t){
   const isNew = !t;
-  t = t || {title:'', person:S.me, day:todayKey()};
+  t = t || {title:'', person:S.me, people:[S.me], day:todayKey()};
+  const sel = whoIds(t);
   sheet(`<form id="tf">
     <h2>${isNew ? 'Nowe zadanie' : 'Zadanie'}</h2>
     <label for="tt">Co trzeba zrobić?</label>
     <input id="tt" name="title" required maxlength="60" value="${esc(t.title)}" placeholder="np. Wynieść śmieci" autocomplete="off">
-    <fieldset><legend>Kto?</legend><div class="chips">${S.people.map(p =>
-      `<label class="chip" style="--c:${esc(p.color)}"><input type="radio" name="person" value="${esc(p.id)}" ${p.id === t.person ? 'checked' : ''} required><span>${esc(p.name)}</span></label>`).join('')}</div></fieldset>
+    <fieldset><legend>Kto? <small>(możesz zaznaczyć kilka osób)</small></legend><div class="chips">
+      <label class="chip all"><input type="checkbox" id="tall" ${S.people.every(p => sel.includes(p.id)) ? 'checked' : ''}><span>Wszyscy</span></label>
+      ${S.people.map(p =>
+      `<label class="chip" style="--c:${esc(p.color)}"><input type="checkbox" name="person" value="${esc(p.id)}" ${sel.includes(p.id) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`).join('')}</div>
+      <p class="hint" id="twho" hidden>Zaznacz co najmniej jedną osobę.</p></fieldset>
     <fieldset><legend>Kiedy?</legend><div class="chips">${DAYS.map(([k, s]) =>
       `<label class="chip"><input type="radio" name="day" value="${k}" ${k === t.day ? 'checked' : ''} required><span>${s}</span></label>`).join('')}</div></fieldset>
     <div class="row">
@@ -147,10 +168,15 @@ function openTask(t){
       <button class="btn">Zapisz</button>
     </div>
   </form>`);
+  const boxes = [...$('#tf').querySelectorAll('input[name=person]')], all = $('#tall');
+  all.onchange = () => { boxes.forEach(b => b.checked = all.checked); $('#twho').hidden = true; };
+  boxes.forEach(b => b.onchange = () => { all.checked = boxes.every(x => x.checked); $('#twho').hidden = true; });
   $('#tf').onsubmit = async e => {
     e.preventDefault();
     const f = new FormData(e.target);
-    const d = {title: String(f.get('title')).trim(), person: f.get('person'), day: f.get('day')};
+    const people = f.getAll('person').map(String);
+    if (!people.length) { $('#twho').hidden = false; return; }
+    const d = {title: String(f.get('title')).trim(), person: people[0], people, day: f.get('day')};
     if (!d.title) return;
     closeSheet();
     try { isNew ? await api.add({...d, done:null}) : await api.update(t.id, d); toast(isNew ? 'Dodano.' : 'Zapisano.'); }
@@ -159,7 +185,7 @@ function openTask(t){
   const del = $('#tdel');
   if (del) del.onclick = async () => {
     closeSheet();
-    const copy = {title:t.title, person:t.person, day:t.day, done:t.done ?? null};
+    const copy = {title:t.title, person:t.person, people:whoIds(t), day:t.day, done:t.done ?? null};
     try { await api.remove(t.id); toast('Usunięto zadanie.', {label:'Cofnij', fn: () => api.add(copy)}); }
     catch (err) { fail(err); }
   };
@@ -266,8 +292,11 @@ function startDemo(){
     ['Odkurzanie','p3','wt'], ['Obiad x2','p2','sr'], ['Łazienka','p3','sr'], ['Podlać kwiatki','p4','sr'],
     ['Kupić chleb','p4','sr'], ['Barszcz','p5','sr'], ['Zmywarka','p1','czw'], ['Tortille na kolację','p1','czw'],
     ['Pieczarki','p5','czw'], ['Zakupy na weekend','p5','pt'], ['Ogródek','p1','inne'], ['Rachunki','p2','inne'],
-    ['Okna w kuchni','p5','inne']
-  ].map(([title, person, day], i) => ({id:id(), title, person, day, done: i % 4 === 1 ? wk : null}));
+    ['Okna w kuchni','p5','inne'], ['Sprzątanie całego domu',['p1','p2','p3','p4','p5'],'sob'], ['Mycie auta',['p3','p4'],'nd']
+  ].map(([title, who, day], i) => {
+    const people = [].concat(who);
+    return {id:id(), title, person:people[0], people, day, done: i % 4 === 1 ? wk : null};
+  });
   let s; try { s = JSON.parse(store.get('obw-demo')); } catch {}
   s = s || {people: DEFAULT_PEOPLE, tasks: sample};
   const save = () => { store.set('obw-demo', JSON.stringify(s)); S.people = s.people; S.tasks = s.tasks; S.ready = true; render(); };

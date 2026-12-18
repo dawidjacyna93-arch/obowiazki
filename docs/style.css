@@ -76,18 +76,40 @@ main{max-width:1240px;margin:0 auto;padding:0 16px}
 .doneblk h2{font:700 22px/1 Kalam,cursive;color:var(--blue-ink)}
 
 /* cały dom */
-.progress{display:grid;gap:8px;margin:14px 0 6px;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr))}
-.pp{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px 10px;padding:10px 12px;border-radius:12px;background:var(--panel);font-weight:800}
+.progress{display:grid;gap:8px;margin:14px 0 6px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.pp{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:4px 8px;padding:8px 12px;border-radius:12px;background:var(--panel);font-weight:800}
 .pp b{font-weight:800}
 .pp .bar{grid-column:1/-1;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
 .pp .bar i{display:block;height:100%;background:var(--c)}
 .pp small{color:var(--soft);font-weight:700;font-size:14px}
-.board{display:grid;gap:14px;margin-top:18px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
-.day{padding:14px;border-radius:16px;border:2px solid var(--line)}
-.day.now{border-color:var(--blue);border-width:3px}
+/* kalendarz tygodniowy: 7 kolumn; na telefonie przewijany w bok */
+.week{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(220px,78%);gap:10px;margin:18px -16px 0;padding:4px 16px 12px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:16px;overscroll-behavior-x:contain}
+@media(min-width:700px){.week{grid-auto-columns:minmax(220px,40%)}}
+@media(min-width:1100px){.week{grid-auto-flow:row;grid-template-columns:repeat(7,minmax(0,1fr));margin-inline:0;padding-inline:0;overflow:visible}}
+.day{padding:12px 10px;border-radius:16px;border:2px solid var(--line);scroll-snap-align:start;min-height:180px}
+.day.now{border-color:var(--blue);border-width:3px;background:light-dark(#f3f6ff,#16224a)}
+.day.past h2 b,.day.past .date{opacity:.55}
+.day h2{flex-wrap:wrap}
 .day h2 b{font:700 22px/1 Kalam,cursive;color:var(--blue-ink)}
+.day h2 .date{font-weight:700;color:var(--soft)}
 .day h2 em{margin-inline-start:auto;font-style:normal;background:var(--red);color:#fff;padding:2px 10px;border-radius:10px;font-size:13px}
 .day .notes{grid-template-columns:1fr;gap:9px}
+.day .empty{text-align:center}
+.anyday{margin-top:14px;min-height:0}
+.anyday .notes{grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr))}
+.week .txt .t{overflow-wrap:break-word;hyphens:auto}
+@media(min-width:1100px){
+  .week .note{padding:4px 4px 4px 6px;gap:2px}
+  .week .note .chk{width:36px;height:36px}
+  .week .chk svg{width:20px;height:20px}
+  .week .txt{padding:4px}
+  .week .txt .t{font-size:16px}
+  .week .meta{font-size:12px;gap:4px}
+}
+.meta{flex-wrap:wrap}
+.chip.all span{border-style:dashed}
+.chip input:checked+span::before{box-shadow:0 0 0 2px #fff}
+fieldset legend small{font-weight:600;color:var(--soft)}
 
 /* wybór osoby */
 .pick{display:grid;gap:12px;margin-top:20px;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr))}
