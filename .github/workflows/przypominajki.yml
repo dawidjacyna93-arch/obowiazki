@@ -1,0 +1,49 @@
+name: Przypominajki
+
+on:
+  schedule:
+    # godziny w UTC; skrypt sam sprawdza czas w Polsce (lato/zima) i wysyła tylko raz
+    - cron: '2 6,7,8 * * *'     # rano  -> 8:00 w Polsce
+    - cron: '2 16,17,18 * * *'  # wieczór -> 18:00 w Polsce
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Test: które powiadomienie wysłać teraz'
+        type: choice
+        options: [rano, wieczor]
+        default: rano
+
+permissions:
+  contents: write
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalacja
+        working-directory: reminders
+        run: npm install --no-audit --no-fund
+
+      - name: Wyślij przypominajki
+        working-directory: reminders
+        run: node send.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          MODE: ${{ inputs.mode || 'auto' }}
+
+      # GitHub wyłącza harmonogram po 60 dniach bez zmian w repozytorium.
+      # Ten krok co ~45 dni robi pusty commit, żeby przypominajki działały dalej.
+      - name: Podtrzymaj harmonogram
+        run: |
+          if [ $(( $(date +%s) - $(git log -1 --format=%ct) )) -gt 3900000 ]; then
+            git config user.name "przypominajki"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "Podtrzymanie harmonogramu"
+            git push
+          fi
