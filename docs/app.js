@@ -30,7 +30,8 @@ const store = {
 const S = {
   people: DEFAULT_PEOPLE, tasks: [], ready: false, demo: true,
   me: store.get('obw-me'), tab: store.get('obw-tab') || 'moje', pushOn: store.get('obw-push') === '1',
-  filter: (store.get('obw-filter') || '').split(',').filter(Boolean)   // filtr w „Cały dom”: [] = wszyscy
+  filter: (store.get('obw-filter') || '').split(',').filter(Boolean),   // filtr w „Cały dom”: [] = wszyscy
+  weekOff: 0                                                            // przeglądany tydzień; po otwarciu zawsze bieżący
 };
 let api;
 
@@ -47,7 +48,7 @@ const byPerson = (a, b) => firstIdx(a) - firstIdx(b) || whoIds(b).length - whoId
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 function note(t, o = {}){
-  const d = isDone(t), ids = whoIds(t);
+  const d = !o.other && isDone(t), ids = whoIds(t);   // o.other: inny tydzień niż bieżący – bez odhaczania
   const mates = o.who ? ids : ids.filter(id => id !== S.me);   // w „Moje” pokaż, z kim się dzieli zadanie
   const who = !mates.length ? ''
     : isAll(t) ? `${S.people.map(p => `<i style="background:${esc(p.color)}"></i>`).join('')}Wszyscy`
@@ -57,7 +58,7 @@ function note(t, o = {}){
     o.day ? esc(DAY[t.day]?.[2]) : ''
   ].filter(Boolean).join(' · ');
   return `<li class="note${d ? ' done' : ''}" data-id="${esc(t.id)}">
-    <button class="chk" data-act="toggle" aria-label="${d ? 'Cofnij odhaczenie' : 'Odhacz jako zrobione'}: ${esc(t.title)}">${CHECK}</button>
+    <button class="chk" data-act="toggle" ${o.other ? 'disabled title="Odhaczać można tylko w bieżącym tygodniu"' : ''} aria-label="${d ? 'Cofnij odhaczenie' : 'Odhacz jako zrobione'}: ${esc(t.title)}">${CHECK}</button>
     <button class="txt" data-act="edit"><span class="t">${esc(t.title)}</span>${meta ? `<span class="meta">${meta}</span>` : ''}</button>
   </li>`;
 }
@@ -106,11 +107,20 @@ function viewMine(){
 }
 
 function viewHouse(){
-  const ti = todayIdx();
-  const mon = new Date(); mon.setDate(mon.getDate() - ti);
+  const off = S.weekOff, cur = off === 0;          // 0 = bieżący tydzień, -1 poprzedni, +1 następny…
+  const ti = cur ? todayIdx() : off < 0 ? 7 : -1;  // który dzień jest „dziś” (7 = cały tydzień minął)
+  const mon = new Date(); mon.setDate(mon.getDate() - todayIdx() + off * 7);
   const dateOf = i => { const d = new Date(mon); d.setDate(mon.getDate() + i); return d; };
   const fmt = d => `${d.getDate()}.${pad(d.getMonth() + 1)}`;
   const range = `${fmt(dateOf(0))} – ${fmt(dateOf(6))}`;
+  const label = cur ? 'Ten tydzień' : off === -1 ? 'Poprzedni tydzień' : off === 1 ? 'Następny tydzień' : off < 0 ? `${-off} tyg. temu` : `Za ${off} tyg.`;
+  const nav = `<div class="wnav">
+      <button class="wbtn" data-act="week" data-d="-1" aria-label="Poprzedni tydzień">‹</button>
+      <div class="wlbl"><b>${label}</b><span>${range}</span></div>
+      <button class="wbtn" data-act="week" data-d="1" aria-label="Następny tydzień">›</button>
+      ${cur ? '' : '<button class="btn ghost wnow" data-act="week" data-d="0">Wróć do tego tygodnia</button>'}
+    </div>
+    ${cur ? '' : `<p class="hint wnote">Zadania powtarzają się co tydzień. ${off < 0 ? 'Odhaczenia z minionych tygodni nie są zapisywane.' : 'Odhaczać będzie można w tym tygodniu.'}</p>`}`;
   const f = S.filter.filter(id => person(id));                       // pomiń usunięte osoby
   const shown = f.length ? S.people.filter(p => f.includes(p.id)) : S.people;
   const visible = S.tasks.filter(t => whoIds(t).length && (!f.length || whoIds(t).some(id => f.includes(id))));
@@ -121,21 +131,22 @@ function viewHouse(){
       <span class="fsep"></span>
       ${S.people.map(p => `<button class="fchip" data-act="flt" data-f="${esc(p.id)}" style="--c:${esc(p.color)}" aria-pressed="${f.includes(p.id)}">${esc(p.name)}</button>`).join('')}
     </div>`;
-  const progress = shown.map(p => {
+  const progress = !cur ? '' : shown.map(p => {
     const all = visible.filter(t => hasPerson(t, p.id)), d = all.filter(isDone).length;
     return `<div class="pp" style="--c:${esc(p.color)}"><b>${esc(p.name)}</b><span></span><small>${d} z ${all.length}</small><span class="bar"><i style="width:${all.length ? Math.round(d / all.length * 100) : 0}%"></i></span></div>`;
   }).join('');
   const list = k => visible.filter(t => t.day === k).sort(byPerson);
-  const notes = l => l.length ? `<ul class="notes small">${l.map(t => note(t, {who:true})).join('')}</ul>` : '<p class="empty">—</p>';
-  const cols = WEEK.map((k, i) => `<section class="day${i === ti ? ' now' : ''}${i < ti ? ' past' : ''}" ${i === ti ? 'id="today"' : ''}>
+  const notes = l => l.length ? `<ul class="notes small">${l.map(t => note(t, {who:true, other:!cur})).join('')}</ul>` : '<p class="empty">—</p>';
+  const cols = WEEK.map((k, i) => `<section class="day${i === ti ? ' now' : ''}${i < ti ? ' past' : ''}">
       <h2><b>${DAY[k][1]}</b><span class="date">${fmt(dateOf(i))}</span>${i === ti ? '<em>dziś</em>' : ''}</h2>
       ${notes(list(k))}
     </section>`).join('');
-  return `<section class="hello"><h1>Cały dom</h1><p>Tydzień ${range}: kto co ma i ile już zrobił</p></section>
+  return `<section class="hello"><h1>Cały dom</h1><p>Kto co ma w tygodniu i ile już zrobił</p></section>
     ${S.demo ? pushBanner() : ''}
     ${filters}
-    <div class="progress">${progress}</div>
-    <div class="week" id="week">${cols}</div>
+    ${nav}
+    ${progress ? `<div class="progress">${progress}</div>` : ''}
+    <div class="week${cur ? '' : ' other'}">${cols}</div>
     <section class="day anyday"><h2><b>INNE</b> ${DAY.inne[2]}</h2>${notes(list('inne'))}</section>`;
 }
 
@@ -145,10 +156,7 @@ function render(){
   $('#add').hidden = !me;
   $('#who').textContent = me ? me.name : '';
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === S.tab));
-  const old = $('#week'), keep = old ? old.scrollLeft : null;   // nie przewijaj kalendarza przy każdej zmianie danych
   $('#view').innerHTML = !S.ready ? '<p class="empty">Ładowanie…</p>' : !me ? picker() : S.tab === 'dom' ? viewHouse() : viewMine();
-  const week = $('#week');
-  if (week) week.scrollLeft = keep ?? Math.max(0, ($('#today')?.offsetLeft ?? 0) - week.offsetLeft - 8);
 }
 
 // ---------- arkusz (okienko od dołu) ----------
@@ -275,7 +283,7 @@ function fail(err){ console.error(err); toast('Coś poszło nie tak: ' + (err?.m
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act],[data-tab]');
   if (!b) return;
-  if (b.dataset.tab) { S.tab = b.dataset.tab; store.set('obw-tab', S.tab); render(); scrollTo(0, 0); return; }
+  if (b.dataset.tab) { S.tab = b.dataset.tab; S.weekOff = 0; store.set('obw-tab', S.tab); render(); scrollTo(0, 0); return; }
   const id = b.closest('[data-id]')?.dataset.id;
   const t = S.tasks.find(x => x.id === id);
   switch (b.dataset.act) {
@@ -288,6 +296,12 @@ document.addEventListener('click', async e => {
     case 'edit': openTask(t); break;
     case 'new': openTask(); break;
     case 'me': setMe(b.dataset.pid); break;
+    case 'week': {
+      const d = +b.dataset.d;
+      S.weekOff = d === 0 ? 0 : Math.max(-52, Math.min(52, S.weekOff + d));
+      render();
+      break;
+    }
     case 'flt': {
       const v = b.dataset.f;
       let f = S.filter.filter(id => person(id));
